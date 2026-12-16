@@ -23,6 +23,10 @@ on:
         required: true
         default: 071740c8aa0986162fc8d9848aedae7257c6a27c
         type: string
+      partition_tests:
+        description: Run the full Python suite in independent jobs for an exact CBR commit
+        type: boolean
+        default: false
       validated_run_id:
         description: Optional previous main Pages run with a verified artifact for this exact CBR commit
         required: false
@@ -33,7 +37,45 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  corpus-tests:
+    if: inputs.partition_tests && !inputs.validated_run_id
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: liuyao12/chinese-biographical-repository
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - name: Require the exact requested commit on every worker
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_ref }}
+        run: test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .renwen
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/run_corpus_tests.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run this partition of the CBR suite
+        run: python .renwen/scripts/run_corpus_tests.py --partition ${{ matrix.slot }} ${{ strategy.job-total }}
   deploy:
+    needs: corpus-tests
+    if: >-
+      !cancelled() &&
+      ((inputs.partition_tests && needs.corpus-tests.result == 'success') ||
+       (!inputs.partition_tests && needs.corpus-tests.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -50,6 +92,11 @@ jobs:
         with:
           repository: liuyao12/chinese-biographical-repository
           ref: ${{ inputs.source_ref || '071740c8aa0986162fc8d9848aedae7257c6a27c' }}
+      - name: Check the release matches the tested CBR commit
+        if: inputs.partition_tests
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_ref }}
+        run: test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"
       - name: Record the exact CBR source revision
         id: source
         run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -111,7 +158,9 @@ jobs:
           python -m scripts.text_units validate
           python -m scripts.round1_validate
           python -m scripts.name_history validate
-          python .renwen/scripts/run_corpus_tests.py
+          if [ "${{ inputs.partition_tests }}" != "true" ]; then
+            python .renwen/scripts/run_corpus_tests.py
+          fi
           npm test && npm run check
       - name: Install browser verification support
         run: |
