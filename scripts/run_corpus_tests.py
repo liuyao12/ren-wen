@@ -30,9 +30,30 @@ def split_corpus_cases(suite):
     )
 
 
+def partition(suite, slot, count):
+    """Stripe the slow corpus class and the rest independently, in discovery order."""
+    if not 0 <= slot < count:
+        raise ValueError("invalid test partition")
+    positions = [0, 0]
+    selected = unittest.TestSuite()
+    for case in iter_cases(suite):
+        group = int(case.id().startswith("test_cbr_corpus.CorpusTests."))
+        if positions[group] % count == slot:
+            selected.addTest(case)
+        positions[group] += 1
+    if not selected.countTestCases():
+        raise ValueError("empty test partition")
+    return selected
+
+
 def main():
     sys.path.insert(0, str(Path.cwd()))
     runner = unittest.TextTestRunner(verbosity=2)
+    if sys.argv[1:2] == ["--partition"]:
+        slot, count = map(int, sys.argv[2:])
+        cases = partition(unittest.TestLoader().discover("tests"), slot, count)
+        print(f"CBR partition {slot + 1}/{count}: {cases.countTestCases()} cases", flush=True)
+        return int(not runner.run(cases).wasSuccessful())
     if sys.argv[1:2] == ["--worker"]:
         sys.path.insert(0, str(Path("tests").resolve()))
         suite = unittest.TestLoader().loadTestsFromNames(sys.argv[2:])
