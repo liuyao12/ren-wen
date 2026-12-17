@@ -13,6 +13,21 @@ base = sys.argv[1]
 chapter = "c-jinshu-065-wangdao-family"
 
 
+def epitaph_subject(page, work, name):
+    # Paternal paths can change. Resolve the subject through the fixed name
+    # mention, independently of the death passage the browser has to follow.
+    response = page.request.get(urljoin(base, f"data/corpus/{work}/excerpts.json"))
+    assert response.ok, (response.url, response.status)
+    document = response.json()
+    assert document["id"] == f"c-{work}-excerpts"
+    head, = (p for p in document["paragraphs"] if p["id"] == document["id"] + ":p000")
+    assert head["text"].startswith("君諱" + name + "，")
+    mark, = (m for m in head["mentions"] if m["id"] == head["id"] + ":m0002")
+    assert mark["kind"] == "person" and mark["person_id"]
+    assert head["text"][mark["start"]:mark["end"]] == mark["surface"] == name
+    return mark["person_id"]
+
+
 def follow_citation(page, evidence, anchor, text):
     expect(evidence).to_have_count(1, timeout=45000)
     evidence.locator("summary").first.click()
@@ -69,9 +84,9 @@ with sync_playwright() as playwright:
         follow_citation(page, evidence, f"{chapter}:line102", "謐從弟諶")
 
         epitaphs = (
-            ("ih5_w5y_2s0", "c-epitaph-cuihun-excerpts:p001", "元象元年二月五日奄至物故",
+            (epitaph_subject(page, "epitaph-cuihun", "混"), "c-epitaph-cuihun-excerpts:p001", "元象元年二月五日奄至物故",
              ("https://guji.10huan.com/Article/7147_7165.html",)),
-            ("30f_353_0e8", "c-epitaph-cuihong-excerpts:p001", "廿九日庚午薨",
+            (epitaph_subject(page, "epitaph-cuihong", "鴻"), "c-epitaph-cuihong-excerpts:p001", "廿九日庚午薨",
              ("https://www.sohu.com/a/259439652_258370", "https://www.sohu.com/a/260163234_770283")),
         )
         for person, anchor, text, sources in epitaphs:
