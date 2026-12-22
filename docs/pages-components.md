@@ -8,19 +8,19 @@
 | luli | 只有 `data/qing-luli.json` | 用來源提交的履歷測試核對線上介面與新索引，驗證公開欄位及查詢 |
 | full | CBR 整站，含文獻庫、其餘資料及閱讀器 | 保留全庫驗證與測試，完成後才進入發布佇列 |
 
-例如只更新履歷查詢介面，先將 `CBR_SHA` 設為本次已核對的提交，再執行下列命令。若同時變更了相依模組，請在 `ui_files` 列出全部相關檔案。
+先將 `CBR_SHA` 設為本次已核對的提交。以下是從舊版升級至支援科年目錄、籍貫篩選及旗籍的介面所需的檔案。讀取器使用 `core.js` 的 `properNameHTML`，頁面也需要新版選單及標記樣式。日後若只修訂個別檔案，請依[線上清單](https://liuyao12.github.io/ren-wen/deployment.json)核對相依版本，只列出本次確認要更新的檔案。
 
 ```sh
-gh workflow run pages.yml -R liuyao12/ren-wen --ref main -f scope=ui -f source_ref="$CBR_SHA" -f 'ui_files=luli.html assets/luli-reader.js assets/luli.js assets/luli.css'
+gh workflow run pages.yml -R liuyao12/ren-wen --ref main -f scope=ui -f source_ref="$CBR_SHA" -f 'ui_files=luli.html assets/banner-units.js assets/core.js assets/discovery-locale.js assets/luli-reader.js assets/luli.css assets/luli.js assets/reading-marks.js assets/reading-marks.css'
 ```
 
-單獨更新履歷索引時使用下列命令。
+只修訂資料時，直接使用下列命令。若新資料需要新版介面，請等上一步的線上驗證成功，確認 `deploymentRunId` 與該次介面發布一致，再送出資料更新。兩個佇列獨立運作，同時送出時可能先執行資料更新。
 
 ```sh
 gh workflow run pages.yml -R liuyao12/ren-wen --ref main -f scope=luli -f source_ref="$CBR_SHA"
 ```
 
-可加 `-f verify_only=true` 測試組裝結果，這次執行不會部署。介面與資料格式若一起演進，先發布相容於既有資料的介面，再發布新資料。不要把未核對的姓名合併判斷、書影或本機路徑寫入公開索引。
+可加 `-f verify_only=true` 測試組裝結果，這次執行不會部署。若資料測試因介面少了函式或科年分類不相容而失敗，請先核對介面版本，待介面發布成功後再單獨重跑資料更新。不要把未核對的姓名合併判斷、書影或本機路徑寫入公開索引。
 
 每種發布各自排隊。寫入網站前共用一個發布佇列，讀取當時的 `deployment.json`，以 `baseCommit` 重建已驗證的文獻庫，依 `componentSources` 套用另行發布的檔案，最後才更新本次指定的檔案。舊清單的 `commit` 是第一次重建的基底。新版 `commit` 表示本次來源，`scope` 記更新範圍。各檔案有雜湊，`corpusHash` 另涵蓋履歷索引以外的全部資料。發布後再次核對清單、檔案與瀏覽器實際結果。
 
