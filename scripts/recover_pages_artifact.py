@@ -32,14 +32,15 @@ def verify_run(run, jobs, repository):
         and run.get("path") == ".github/workflows/pages.yml",
         "Recovery requires a completed Pages run from this repository's main branch.",
     )
+    passed = {
+        job.get("name"): {step["name"] for step in job.get("steps", [])
+                          if step.get("conclusion") == "success"}
+        for job in jobs
+    }
     require(
-        any(
-            job.get("name") == "deploy"
-            and VERIFICATION_STEPS <= {
-                step["name"] for step in job.get("steps", []) if step.get("conclusion") == "success"
-            }
-            for job in jobs
-        ),
+        VERIFICATION_STEPS <= passed.get("deploy", set()) or (
+            "Validate the complete corpus and dated-name records" in passed.get("validate", set())
+            and "Test the exact staged site before deployment" in passed.get("deploy", set())),
         "The previous run did not pass corpus and staged site verification.",
     )
 
@@ -52,12 +53,14 @@ def verify_archive(path, commit, run, repository):
         stamp = json.load(archive.extractfile(stamps[0]))
     require(
         stamp.get("commit") == commit
+        and stamp.get("scope", "full") == "full"
         and stamp.get("sourceRepository") == "liuyao12/chinese-biographical-repository"
         and stamp.get("deploymentRepository") == repository
         and stamp.get("deploymentRunId") == str(run["id"])
         and stamp.get("deploymentWorkflowCommit") == run["head_sha"],
         "The artifact manifest does not match the exact CBR commit and verified workflow run.",
     )
+    return stamp
 
 
 def main():
@@ -87,7 +90,11 @@ def main():
         ["gh", "run", "download", previous_id, "--repo", repository, "--name", name, "--dir", str(folder)],
         check=True,
     )
-    verify_archive(folder / "artifact.tar", commit, run, repository)
+    stamp = verify_archive(folder / "artifact.tar", commit, run, repository)
+    previous = json.loads((Path(os.environ["RUNNER_TEMP"]) / "published.json").read_text())
+    for name in previous.get("componentSources", {}):
+        require(stamp["files"].get(name) == previous["files"][name],
+                f"Recovery would overwrite an independently released file: {name}")
     print(f"Verified Pages artifact {matches[0]['id']} from run {previous_id} for {commit}.")
 
 

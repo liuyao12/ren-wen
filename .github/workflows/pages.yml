@@ -1,10 +1,14 @@
 name: Pages
-run-name: "Pages · ${{ inputs.source_ref && format('CBR {0}', inputs.source_ref) || format('Ren-Wen {0}', github.sha) }}"
+run-name: "Pages · ${{ inputs.scope || 'full' }} · ${{ inputs.source_ref && format('CBR {0}', inputs.source_ref) || format('Ren-Wen {0}', github.sha) }}"
 on:
   push:
     branches: [main]
     paths-ignore:
       - AGENTS.md
+      - docs/pages-components.md
+      - scripts/pages_components.py
+      - scripts/check_luli_release.py
+      - tests/test_pages_components.py
       - .github/workflows/pages.yml
       - scripts/recover_pages_artifact.py
       - scripts/deploy_pages.py
@@ -18,6 +22,18 @@ on:
       - tests/test_recover_pages_artifact.py
   workflow_dispatch:
     inputs:
+      scope:
+        description: Release the full corpus, selected UI files, or only the public Lüli index
+        type: choice
+        default: full
+        options: [full, ui, luli]
+      ui_files:
+        description: Space-separated root HTML and assets JS or CSS paths for UI releases only
+        type: string
+      verify_only:
+        description: Check the staged site without deploying it
+        type: boolean
+        default: false
       source_ref:
         description: CBR branch or exact commit to validate and publish
         required: true
@@ -34,11 +50,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ inputs.scope || 'full' }}
+  queue: max
 jobs:
   corpus-tests:
-    if: inputs.partition_tests && !inputs.validated_run_id
+    if: inputs.partition_tests && !inputs.validated_run_id && (inputs.scope || 'full') == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -70,14 +86,71 @@ jobs:
           node-version: '22'
       - name: Run this partition of the CBR suite
         run: python .renwen/scripts/run_corpus_tests.py --partition ${{ matrix.slot }} ${{ strategy.job-total }}
-  deploy:
+  validate:
     needs: corpus-tests
     if: >-
-      !cancelled() &&
+      !cancelled() && !inputs.validated_run_id && (inputs.scope || 'full') == 'full' &&
       ((inputs.partition_tests && needs.corpus-tests.result == 'success') ||
        (!inputs.partition_tests && needs.corpus-tests.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    outputs:
+      sha: ${{ steps.tested.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: liuyao12/chinese-biographical-repository
+          ref: ${{ inputs.source_ref || '071740c8aa0986162fc8d9848aedae7257c6a27c' }}
+          persist-credentials: false
+      - id: tested
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_ref }}
+        run: |
+          if [ "${{ inputs.partition_tests }}" = "true" ]; then test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"; fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          path: .renwen
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/run_corpus_tests.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate the complete corpus and dated-name records
+        run: |
+          python scripts/validate.py
+          python scripts/validate_corpus.py
+          python scripts/renwen.py validate
+          python scripts/profiles.py validate
+          python scripts/works.py validate
+          python -m scripts.text_units validate
+          python -m scripts.round1_validate
+          python -m scripts.name_history validate
+          if [ "${{ inputs.partition_tests }}" != "true" ]; then
+            python .renwen/scripts/run_corpus_tests.py
+          fi
+          npm test && npm run check
+  deploy:
+    needs: [corpus-tests, validate]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.validate.result == 'success' || inputs.validated_run_id ||
+       inputs.scope == 'ui' || inputs.scope == 'luli')
+    concurrency:
+      group: ${{ inputs.verify_only && format('preview-{0}', github.run_id) || 'ren-wen-publication' }}
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RELEASE_SCOPE: ${{ inputs.scope || 'full' }}
+      REQUESTED_SOURCE: ${{ inputs.source_ref }}
+      UI_FILES: ${{ inputs.ui_files }}
+      RECOVERY_RUN: ${{ inputs.validated_run_id }}
+      VERIFY_ONLY: ${{ inputs.verify_only }}
     permissions:
       actions: read
       contents: read
@@ -87,22 +160,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Check out the authoritative CBR reader and data
-        uses: actions/checkout@v4
-        with:
-          repository: liuyao12/chinese-biographical-repository
-          ref: ${{ inputs.source_ref || '071740c8aa0986162fc8d9848aedae7257c6a27c' }}
-      - name: Check the release matches the tested CBR commit
-        if: inputs.partition_tests
-        env:
-          REQUESTED_SOURCE: ${{ inputs.source_ref }}
-        run: test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"
-      - name: Record the exact CBR source revision
-        id: source
-        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Check out the Ren-Wen editorial source
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
           path: .renwen
           sparse-checkout-cone-mode: false
@@ -110,6 +171,24 @@ jobs:
             /scripts/
             /corpus/jinshu/065.json
             /corpus/jinshu/065-biographies.json
+      - name: Snapshot the live release inside the publication lock
+        id: live
+        run: |
+          python3 .renwen/scripts/pages_components.py snapshot
+          mv .renwen "$RUNNER_TEMP/editorial"
+      - name: Check out the tested corpus or the unchanged live base
+        uses: actions/checkout@v4
+        with:
+          repository: liuyao12/chinese-biographical-repository
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha || inputs.validated_run_id && inputs.source_ref || steps.live.outputs.base }}
+      - name: Record the release and restore the editorial tools
+        id: source
+        run: |
+          mv "$RUNNER_TEMP/editorial" .renwen
+          sha=$(git rev-parse HEAD)
+          if [ "$RELEASE_SCOPE" != full ]; then sha="$REQUESTED_SOURCE"; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Check out the pinned passage resolver for historical releases
         if: ${{ !inputs.validated_run_id }}
         uses: actions/checkout@v4
@@ -147,21 +226,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate the complete corpus and dated-name records
-        if: ${{ !inputs.validated_run_id }}
-        run: |
-          python scripts/validate.py
-          python scripts/validate_corpus.py
-          python scripts/renwen.py validate
-          python scripts/profiles.py validate
-          python scripts/works.py validate
-          python -m scripts.text_units validate
-          python -m scripts.round1_validate
-          python -m scripts.name_history validate
-          if [ "${{ inputs.partition_tests }}" != "true" ]; then
-            python .renwen/scripts/run_corpus_tests.py
-          fi
-          npm test && npm run check
       - name: Install browser verification support
         run: |
           python -m pip install playwright
@@ -208,6 +272,7 @@ jobs:
           (root/'deployment.json').write_text(json.dumps(stamp,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
           print('Staged', len(list(root.rglob('*'))), 'paths; checked',len(hashes),'entry resources; saved',profile_bytes_saved,'profile JSON bytes.')
           PY
+          python .renwen/scripts/pages_components.py stage
       - name: Test the exact staged site before deployment
         if: ${{ !inputs.validated_run_id }}
         run: |
@@ -216,6 +281,7 @@ jobs:
           SERVER_PID=$!
           trap 'kill $SERVER_PID' EXIT
           python .renwen/scripts/check_jinshu065.py 'http://127.0.0.1:8000/'
+          python .renwen/scripts/check_luli_release.py 'http://127.0.0.1:8000/'
           python tests/browser_release.py --url 'http://127.0.0.1:8000/' --output build/staged-browser
           python tests/browser_live.py --url 'http://127.0.0.1:8000/#eccp-zeng-guofan' --output build/staged-browser/map
           python tests/browser_family_layout.py --url 'http://127.0.0.1:8000/#eccp-zeng-guofan' --output build/staged-browser/family
@@ -223,10 +289,11 @@ jobs:
             python tests/browser_cbr_disclosure.py --url 'http://127.0.0.1:8000/'
           fi
       - name: Configure GitHub Pages
+        if: ${{ !inputs.verify_only }}
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         id: staged_upload
-        if: ${{ !inputs.validated_run_id }}
+        if: ${{ !inputs.validated_run_id && !inputs.verify_only }}
         with:
           path: _site
           name: github-pages-${{ github.run_attempt }}
@@ -247,17 +314,25 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Deploy verified reader
+        if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
         id: deployment
         env:
           GH_TOKEN: ${{ github.token }}
           PAGES_ARTIFACT_ID: ${{ steps.staged_upload.outputs.artifact_id || steps.recovered_upload.outputs.artifact-id }}
           PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
-        run: python .renwen/scripts/deploy_pages.py
+        run: |
+          python .renwen/scripts/pages_components.py guard
+          python .renwen/scripts/deploy_pages.py
       - name: Verify published commit, reader, family and historical map
+        if: ${{ !inputs.verify_only }}
         env:
           EXPECTED_COMMIT: ${{ steps.source.outputs.sha }}
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
+          if [ -z "$RECOVERY_RUN" ]; then
+            python .renwen/scripts/pages_components.py verify
+            python .renwen/scripts/check_luli_release.py "$PAGE_URL"
+          fi
           python tests/browser_release.py --url "$PAGE_URL" --output build/published-browser
           python .renwen/scripts/check_jinshu065.py "$PAGE_URL"
           python tests/browser_live.py --url "${PAGE_URL}#eccp-zeng-guofan" --output build/published-browser/map
