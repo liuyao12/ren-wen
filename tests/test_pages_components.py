@@ -56,14 +56,16 @@ class ComponentsTest(unittest.TestCase):
         self.assertEqual(selection("ui", "index.html assets/a.css assets/sub/x.js"),
                          {"index.html","assets/a.css","assets/sub/x.js"})
 
-    def test_huibian_is_a_supported_index_source(self):
+    def test_supported_index_sources(self):
         current = self.rebuild()
-        data = self.content.replace(b'"jc"', b'"jz"')
-        compose(self.site, self.rebuild(), current, "luli", {LULI}, self.data, lambda *_: data)
-        self.assertEqual((self.site / LULI).read_bytes(), data)
+        for source in (b"jc", b"jz", b"dg1822", b"sx1862"):
+            with self.subTest(source=source):
+                data = self.content.replace(b"jc", source)
+                compose(self.site, self.rebuild(), current, "luli", {LULI}, self.data, lambda *_: data)
+                self.assertEqual((self.site / LULI).read_bytes(), data)
         with self.assertRaises(ValueError):
             compose(self.site, self.rebuild(), current, "luli", {LULI}, self.data,
-                    lambda *_: data.replace(b'"jz"', b'"unknown"'))
+                    lambda *_: self.content.replace(b'"jc"', b'"unknown"'))
 
     def test_bad_index_and_unrelated_drift_fail_closed(self):
         for invalid in [b"[]", b'{"error":1}', b'[{"book_id":"jz"}]']:
