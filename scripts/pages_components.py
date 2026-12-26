@@ -97,7 +97,7 @@ def compose(site, stamp, previous, scope, selected, target, fetch=source_file):
         if name == LULI:
             rows = json.loads(data)
             if not rows or not isinstance(rows, list) or any(
-                    r.get("book_id") not in {"jc", "dg1822"} or not r.get("person_id")
+                    r.get("book_id") not in {"jc", "dg1822", "jz"} or not r.get("person_id")
                     or not r.get("name") or not r.get("id") for r in rows):
                 raise ValueError("Unexpected Lüli export")
         if hashes.get(name) != digest(data):
