@@ -12,6 +12,8 @@ from urllib.request import urlopen
 SOURCE = "liuyao12/chinese-biographical-repository"
 SITE = "https://liuyao12.github.io/ren-wen/"
 LULI = "data/qing-luli.json"
+LULI_BOOKS = {"jc", "dg1822", "jz", "sx1862", "sx1875", "jn1783", "cd1802",
+              "gd1849", "gd1894", "gd1903", "dg1832", "dg1840"}
 UI = re.compile(r"(?:[\w-]+\.html|assets/(?:[\w-]+/)*[\w.-]+\.(?:js|css))", re.ASCII)
 
 
@@ -97,7 +99,7 @@ def compose(site, stamp, previous, scope, selected, target, fetch=source_file):
         if name == LULI:
             rows = json.loads(data)
             if not rows or not isinstance(rows, list) or any(
-                    r.get("book_id") not in {"jc", "dg1822", "jz", "sx1862"} or not r.get("person_id")
+                    r.get("book_id") not in LULI_BOOKS or not r.get("person_id")
                     or not r.get("name") or not r.get("id") for r in rows):
                 raise ValueError("Unexpected Lüli export")
         if hashes.get(name) != digest(data):
