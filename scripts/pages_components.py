@@ -13,7 +13,7 @@ SOURCE = "liuyao12/chinese-biographical-repository"
 SITE = "https://liuyao12.github.io/ren-wen/"
 LULI = "data/qing-luli.json"
 LULI_BOOKS = {"jc", "dg1822", "jz", "sx1862", "sx1875", "jn1783", "cd1802",
-              "gd1849", "gd1894", "gd1903", "dg1832", "dg1840", "gd1873", "gd1898", "sd1651"}
+              "gd1849", "gd1894", "gd1903", "dg1832", "dg1840", "gd1873", "gd1898", "sd1651", "hxb1789"}
 UI = re.compile(r"(?:[\w-]+\.html|assets/(?:[\w-]+/)*[\w.-]+\.(?:js|css))", re.ASCII)
 
 
