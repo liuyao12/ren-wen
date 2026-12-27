@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 SOURCE = "liuyao12/chinese-biographical-repository"
@@ -46,8 +47,15 @@ def live():
 
 def source_file(commit, name):
     url = f"https://raw.githubusercontent.com/{SOURCE}/{revision(commit)}/{name}"
-    with urlopen(url, timeout=90) as response:
-        return response.read()
+    for attempt in range(4):
+        try:
+            with urlopen(url, timeout=90) as response:
+                return response.read()
+        except HTTPError as error:
+            if error.code not in (502, 503, 504) or attempt == 3:
+                raise
+            error.close()
+            time.sleep(3 * 2**attempt)
 
 
 def digest(data):

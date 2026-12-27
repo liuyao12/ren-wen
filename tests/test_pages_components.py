@@ -1,8 +1,11 @@
 from pathlib import Path
+from io import BytesIO
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
-from scripts.pages_components import LULI, compose, digest, selection
+from scripts.pages_components import LULI, compose, digest, selection, source_file
 from scripts.recover_pages_artifact import verify_run, VERIFICATION_STEPS
 
 
@@ -27,6 +30,18 @@ class ComponentsTest(unittest.TestCase):
 
     def load(self, commit, name):
         return self.changes[commit, name]
+
+    @patch("scripts.pages_components.time.sleep")
+    @patch("scripts.pages_components.urlopen")
+    def test_transient_failure_retries_same_pinned_file(self, get, sleep):
+        get.side_effect = [HTTPError("url", 503, "Busy", {}, None), BytesIO(self.content)]
+        self.assertEqual(source_file(self.data, LULI), self.content)
+        self.assertEqual(get.call_args_list[0], get.call_args_list[1])
+        sleep.assert_called_once_with(3)
+        get.side_effect = HTTPError("url", 404, "Missing", {}, None)
+        with self.assertRaises(HTTPError):
+            source_file(self.data, LULI)
+        self.assertEqual(get.call_count, 3)
 
     def test_both_release_orders_rebuild_from_pinned_content(self):
         for order in ("ui luli", "luli ui"):
