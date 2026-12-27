@@ -17,10 +17,27 @@ def check(base):
         page = browser.new_page()
         problems = []
         page.on("pageerror", lambda error: problems.append(str(error)))
+        # DevTools can evict large responses before Playwright calls body().
+        # Hash a clone of the reader's own first fetch, including on cache hits.
+        page.add_init_script("""
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = async (...args) => {
+            const response = await originalFetch(...args);
+            if (!window.luliDigest && new URL(response.url, location.href).pathname.endsWith('/data/qing-luli.json')) {
+              window.luliDigest = response.clone().arrayBuffer()
+                .then(bytes => crypto.subtle.digest('SHA-256', bytes))
+                .then(hash => Array.from(new Uint8Array(hash)));
+            }
+            return response;
+          };
+        """)
         query = urlencode({"q": next(iter(rows.values()))["name"]})
         with page.expect_response(lambda r: r.url.split("?")[0].endswith("/data/qing-luli.json"), timeout=90000) as req:
             page.goto(urljoin(base, "luli.html") + "?" + query, timeout=90000)
-        assert req.value.ok and hashlib.sha256(req.value.body()).digest() == hashlib.sha256(payload).digest()
+        assert req.value.ok, req.value.status
+        page.wait_for_function("() => !!window.luliDigest", timeout=90000)
+        actual = bytes(page.evaluate("() => window.luliDigest"))
+        assert actual == hashlib.sha256(payload).digest(), "Reader loaded a different Lüli index"
         expect(page.locator("#results .witness").first).to_be_visible(timeout=30000)
         for key in ("jc-285-213", "jc-292-295", "jc-415-173", "jc-026-107"):
             row = rows.get(key)
