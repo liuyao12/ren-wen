@@ -59,7 +59,7 @@ class ComponentsTest(unittest.TestCase):
     def test_supported_index_sources(self):
         current = self.rebuild()
         for source in (b"jc", b"jz", b"dg1822", b"sx1862", b"sx1875", b"jn1783", b"jn1879", b"jn1885", b"cd1802",
-                       b"xf1856", b"hjx1820", b"gz1849", b"gd1897",
+                       b"xf1856", b"hjx1820", b"gz1849", b"gd1897", b"bg1850", b"mj1861",
                        b"gd1849", b"gd1894", b"gd1903", b"dg1832", b"dg1840", b"gd1873", b"gd1898", b"sd1651", b"hxb1789", b"tgjn"):
             with self.subTest(source=source):
                 data = self.content.replace(b"jc", source)
