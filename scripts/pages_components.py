@@ -14,6 +14,8 @@ SOURCE = "liuyao12/chinese-biographical-repository"
 SITE = "https://liuyao12.github.io/ren-wen/"
 LULI = "data/qing-luli.json"
 LULI_BOOKS = {"jc", "dg1822", "jz", "sx1862", "sx1875", "jn1783", "jn1879", "jn1885", "cd1802",
+              "dg1835c", "xf1859c", "tz1865h", "tz1868h", "tz1871h", "gx1876h", "gx1877u",
+              "gx1880n", "gx1883h", "gx1886u", "gx1895h",
               "xf1856", "hjx1820", "gz1849", "gd1897", "bg1850", "mj1861", "dw1835", "jq1802", "dc1844", "shx1651", "kx1682", "yz1735", "gdw1861", "jq1816", "dg1822nlc", "jq1819", "yn1889", "gx1890h", "dg1835h", "dg1844h", "gx1889h", "bq1881",
               "gd1849", "gd1894", "gd1903", "dg1832", "dg1840", "gd1873", "gd1898", "sd1651", "hxb1789", "tgjn"}
 UI = re.compile(r"(?:[\w-]+\.html|assets/(?:[\w-]+/)*[\w.-]+\.(?:js|css))", re.ASCII)
